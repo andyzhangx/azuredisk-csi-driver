@@ -743,7 +743,7 @@ entries:
     appVersion: latest
     created: "2026-09-23T22:54:20.958840972Z"
     description: Azure disk Container Storage Interface (CSI) Storage Plugin
-    digest: 2a23518050e253b6395be0ed262a704835101a4ba8f42ac74a2b7e08e14493e9
+    digest: bf12c7f0f9a640e066c5f4c23be479c2ccb021a887b66e002de1aba0efda6eac
     name: azuredisk-csi-driver
     urls:
     - https://raw.githubusercontent.com/kubernetes-sigs/azuredisk-csi-driver/master/charts/latest/azuredisk-csi-driver-v0.0.0.tgz
