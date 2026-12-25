@@ -292,6 +292,48 @@ func TestGetMaxDataDiskCount(t *testing.T) {
 	}
 }
 
+type mountCheckMounter struct {
+	mount.Interface
+	notMounted bool
+	listCalls  int
+}
+
+func (m *mountCheckMounter) IsLikelyNotMountPoint(string) (bool, error) {
+	return m.notMounted, nil
+}
+
+func (m *mountCheckMounter) List() ([]mount.MountPoint, error) {
+	m.listCalls++
+	return m.Interface.List()
+}
+
+func TestEnsureMountPointBindMountDetection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows uses links instead of bind mounts")
+	}
+	target := t.TempDir()
+	for _, tc := range []struct {
+		name       string
+		notMounted bool
+		wantLists  int
+	}{
+		{"mount detected directly", false, 0},
+		{"bind mount missed by initial check", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := &mountCheckMounter{
+				Interface:  mount.NewFakeMounter([]mount.MountPoint{{Path: target}}),
+				notMounted: tc.notMounted,
+			}
+			d := &Driver{mounter: &mount.SafeFormatAndMount{Interface: m}}
+			mounted, err := d.ensureMountPoint(target)
+			require.NoError(t, err)
+			assert.True(t, mounted)
+			assert.Equal(t, tc.wantLists, m.listCalls)
+		})
+	}
+}
+
 func TestEnsureMountPoint(t *testing.T) {
 	errorTarget, err := testutil.GetWorkDirPath("error_is_likely_target")
 	assert.NoError(t, err)
