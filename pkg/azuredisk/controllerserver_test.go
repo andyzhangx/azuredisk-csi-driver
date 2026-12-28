@@ -2584,7 +2584,6 @@ func TestControllerExpandVolumeSingleRead(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			d, err := NewFakeDriver(ctrl)
 			require.NoError(t, err)
-			d.(*fakeDriver).nodeDrivenAttachDetachEnabled = false
 			d.(*fakeDriver).enableDiskOnlineResize = tc.online
 			client := mock_diskclient.NewMockInterface(ctrl)
 			d.getClientFactory().(*mock_azclient.MockClientFactory).EXPECT().GetDiskClientForSub("subs").Return(client, nil).AnyTimes()
