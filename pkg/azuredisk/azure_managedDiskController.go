@@ -416,7 +416,13 @@ func (c *ManagedDiskController) GetDisk(ctx context.Context, subsID, resourceGro
 }
 
 // ResizeDisk Expand the disk to new size
-func (c *ManagedDiskController) ResizeDisk(ctx context.Context, diskURI string, oldSize resource.Quantity, newSize resource.Quantity, supportOnlineResize bool) (newSizeResult resource.Quantity, err error) {
+func (c *ManagedDiskController) ResizeDisk(ctx context.Context, diskURI string, oldSize resource.Quantity, newSize resource.Quantity, supportOnlineResize bool) (resource.Quantity, error) {
+	return c.resizeDisk(ctx, diskURI, nil, oldSize, newSize, supportOnlineResize)
+}
+
+// resizeDisk can reuse the disk read by ControllerExpandVolume in this same
+// request. Standalone callers pass nil to fetch the current disk.
+func (c *ManagedDiskController) resizeDisk(ctx context.Context, diskURI string, result *armcompute.Disk, oldSize, newSize resource.Quantity, supportOnlineResize bool) (newSizeResult resource.Quantity, err error) {
 	ctx, span := startSpan(ctx, "ResizeDisk",
 		attribute.String(attrDiskURI, diskURI))
 	defer func() {
@@ -433,9 +439,11 @@ func (c *ManagedDiskController) ResizeDisk(ctx context.Context, diskURI string, 
 	if err != nil {
 		return oldSize, err
 	}
-	result, err := diskClient.Get(ctx, resourceGroup, diskName)
-	if err != nil {
-		return oldSize, err
+	if result == nil {
+		result, err = diskClient.Get(ctx, resourceGroup, diskName)
+		if err != nil {
+			return oldSize, err
+		}
 	}
 
 	if result == nil || result.Properties == nil || result.Properties.DiskSizeGB == nil {
@@ -456,6 +464,9 @@ func (c *ManagedDiskController) ResizeDisk(ctx context.Context, diskURI string, 
 		return newSizeQuant, nil
 	}
 
+	if !supportOnlineResize && result.Properties.DiskState == nil {
+		return oldSize, fmt.Errorf("disk state of disk(%s) is nil", diskName)
+	}
 	if !supportOnlineResize && *result.Properties.DiskState != armcompute.DiskStateUnattached {
 		return oldSize, fmt.Errorf("azureDisk - disk resize is only supported on Unattached disk, current disk state: %s, already attached to %s", *result.Properties.DiskState, ptr.Deref(result.ManagedBy, ""))
 	}
