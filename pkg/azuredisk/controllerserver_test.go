@@ -3533,6 +3533,48 @@ func TestControllerGetCapabilities(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestControllerExpandVolumeSingleRead(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		size          int32
+		state         *armcompute.DiskState
+		online, patch bool
+		wantErr       string
+	}{
+		{"grow", 64, ptr.To(armcompute.DiskStateUnattached), false, true, ""},
+		{"already expanded", 128, nil, false, false, ""},
+		{"online", 64, ptr.To(armcompute.DiskStateAttached), true, true, ""},
+		{"attached", 64, ptr.To(armcompute.DiskStateAttached), false, false, "only supported on Unattached"},
+		{"unknown state", 64, nil, false, false, "disk state"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			d, err := NewFakeDriver(ctrl)
+			require.NoError(t, err)
+			d.(*fakeDriver).nodeDrivenAttachDetachEnabled = false
+			d.(*fakeDriver).enableDiskOnlineResize = tc.online
+			client := mock_diskclient.NewMockInterface(ctrl)
+			d.getClientFactory().(*mock_azclient.MockClientFactory).EXPECT().GetDiskClientForSub("subs").Return(client, nil).AnyTimes()
+			disk := &armcompute.Disk{Properties: &armcompute.DiskProperties{DiskSizeGB: &tc.size, DiskState: tc.state}}
+			client.EXPECT().Get(gomock.Any(), "rg", "unit-test-volume").Return(disk, nil).Times(1)
+			if tc.patch {
+				update := armcompute.DiskUpdate{Properties: &armcompute.DiskUpdateProperties{DiskSizeGB: ptr.To(int32(128))}}
+				client.EXPECT().Patch(gomock.Any(), "rg", "unit-test-volume", update).Return(nil, nil)
+			}
+			resp, err := d.ControllerExpandVolume(t.Context(), &csi.ControllerExpandVolumeRequest{
+				VolumeId: testVolumeID, CapacityRange: &csi.CapacityRange{RequiredBytes: (127 << 30) + 1},
+			})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, int64(128<<30), resp.CapacityBytes)
+			require.True(t, resp.NodeExpansionRequired)
+		})
+	}
+}
+
 func TestControllerExpandVolume(t *testing.T) {
 	stdVolSize := int64(5 * 1024 * 1024 * 1024)
 	stdCapRange := &csi.CapacityRange{RequiredBytes: stdVolSize}
