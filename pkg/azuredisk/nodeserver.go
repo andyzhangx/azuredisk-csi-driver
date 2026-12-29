@@ -1230,9 +1230,9 @@ func (d *Driver) ensureMountPoint(target string) (bool, error) {
 		}
 	}
 
-	if runtime.GOOS != "windows" {
-		// Check all the mountpoints in case IsLikelyNotMountPoint
-		// cannot handle --bind mount
+	// IsLikelyNotMountPoint can miss bind mounts. Only scan the mount table
+	// when the initial check did not successfully identify a mount.
+	if runtime.GOOS != "windows" && (notMnt || err != nil) {
 		mountList, err := d.mounter.List()
 		if err != nil {
 			return !notMnt, err
